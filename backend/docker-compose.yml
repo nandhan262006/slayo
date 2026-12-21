@@ -1,0 +1,62 @@
+name: slayo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: slayo
+      POSTGRES_PASSWORD: slayo
+    ports:
+      # Host port is configurable: a native Postgres may already own 5432.
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slayo"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  auth:
+    build: ../backend-java/auth
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/slayo_auth
+      SPRING_DATASOURCE_USERNAME: slayo
+      SPRING_DATASOURCE_PASSWORD: slayo
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      JWT_SECRET: dev-secret-change-me
+      JWT_EXPIRES_MINUTES: "60"
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8000/auth/google/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      PORT: "8001"
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  gateway:
+    build: ../backend-java/gateway
+    environment:
+      JWT_SECRET: dev-secret-change-me
+      AUTH_SERVICE_URL: http://auth:8001
+      EVENTS_SERVICE_URL: http://events:8002
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - auth
+
+volumes:
+  pgdata:

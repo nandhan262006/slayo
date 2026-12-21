@@ -1,0 +1,171 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source "./**/*.{ts,tsx}";
+@source "../lib/**/*.{ts,tsx}";
+
+@theme {
+  --color-paper: #f6f4ef;
+  --color-paper-2: #efece5;
+  --color-ink: #1a1712;
+  --color-ink-soft: #6b655a;
+  --color-hairline: #e2ddd2;
+  --color-accent: #b5451f;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+}
+
+/* Scoped base resets — kept out of the global stylesheet so SLAYO pages
+   are untouched after a client-side navigation away from a gallery. */
+@layer base {
+  .gallery-scope {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "ss01", "cv11";
+    -webkit-text-size-adjust: 100%;
+  }
+  .gallery-scope *,
+  .gallery-scope *::before,
+  .gallery-scope *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  .gallery-scope h1,
+  .gallery-scope h2,
+  .gallery-scope h3 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  .gallery-scope img,
+  .gallery-scope svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    vertical-align: middle;
+  }
+  .gallery-scope button,
+  .gallery-scope input {
+    font: inherit;
+    color: inherit;
+  }
+  .gallery-scope button {
+    background-color: transparent;
+    background-image: none;
+    cursor: pointer;
+  }
+  .gallery-scope a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  .gallery-scope button,
+  .gallery-scope a[role="button"] {
+    min-height: 44px;
+  }
+  .gallery-scope ::selection {
+    background: var(--color-accent);
+    color: #fff;
+  }
+}
+
+/* Fluid typography scale — scales smoothly between 320px and 1280px */
+.fluid-hero {
+  font-size: clamp(2.25rem, 1.5rem + 3.5vw, 4rem);
+  line-height: 1.05;
+}
+.fluid-title {
+  font-size: clamp(1.75rem, 1rem + 3vw, 3.5rem);
+  line-height: 1.08;
+}
+.fluid-subtitle {
+  font-size: clamp(1.25rem, 0.75rem + 2vw, 2.25rem);
+  line-height: 1.15;
+}
+.fluid-body {
+  font-size: clamp(0.9rem, 0.85rem + 0.25vw, 1rem);
+  line-height: 1.6;
+}
+.fluid-small {
+  font-size: clamp(0.75rem, 0.7rem + 0.2vw, 0.875rem);
+  line-height: 1.5;
+}
+
+/* Fluid spacing — padding and margins that scale with viewport */
+.px-fluid {
+  padding-left: clamp(1.25rem, 2vw, 3rem);
+  padding-right: clamp(1.25rem, 2vw, 3rem);
+}
+.py-fluid-sm {
+  padding-top: clamp(1rem, 2vw, 2rem);
+  padding-bottom: clamp(1rem, 2vw, 2rem);
+}
+.py-fluid-md {
+  padding-top: clamp(2rem, 4vw, 4rem);
+  padding-bottom: clamp(2rem, 4vw, 4rem);
+}
+.py-fluid-lg {
+  padding-top: clamp(3rem, 6vw, 6rem);
+  padding-bottom: clamp(3rem, 6vw, 6rem);
+}
+.pt-fluid {
+  padding-top: clamp(1.5rem, 3vw, 3rem);
+}
+.pb-fluid {
+  padding-bottom: clamp(1.5rem, 3vw, 3rem);
+}
+
+/* Safe area insets for notched phones */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* per-gallery template tokens (set via inline style on a wrapper) */
+.t-bg { background-color: var(--bg); }
+.t-surface { background-color: var(--surface); }
+.t-ink { color: var(--ink); }
+.t-soft { color: var(--soft); }
+.t-hairline { border-color: var(--hairline); }
+.t-accent { color: var(--accent); }
+.t-accent-bg { background-color: var(--accent); }
+.t-radius { border-radius: var(--radius); }
+
+.t-serif { font-family: var(--serif); }
+.t-sans { font-family: var(--sans); }
+
+.t-lbox-bg { background-color: var(--lbox-bg); color: var(--lbox-ink); }
+.t-lbox-soft { color: var(--lbox-soft); }
+.t-lbox-hairline { border-color: var(--lbox-hairline); }
+
+/* editorial micro-label */
+.label {
+  font-size: clamp(0.625rem, 0.55rem + 0.2vw, 0.6875rem);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+/* lightbox fade */
+@keyframes lb-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lb-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.lb-in { animation: lb-in 0.25s ease both; }
+.lb-rise { animation: lb-rise 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* image protection */
+.gallery-images img,
+.t-lbox-bg img {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

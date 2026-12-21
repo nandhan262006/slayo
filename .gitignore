@@ -1,0 +1,35 @@
+# dependencies
+node_modules/
+
+# next build
+.next/
+out/
+next-env.d.ts
+
+# env / secrets
+.env
+.env.local
+.env.*.local
+backend-java/auth/.env
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.db
+*.sqlite
+
+# os / editor
+.DS_Store
+*.log
+.neon
+
+# java build
+target/
+*.jar
+*.class
+.DS_Store
+.idea/
+*.iml
+.vscode/

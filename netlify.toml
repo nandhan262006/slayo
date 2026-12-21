@@ -1,0 +1,12 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# The Next.js rewrite (next.config.mjs) proxies /api/auth/* to
+# $AUTH_SERVICE_URL, so no redirect rule is needed here.
