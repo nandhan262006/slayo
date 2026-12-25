@@ -35,7 +35,7 @@ export default function AuthForm({ initialError }: { initialError?: string }) {
   const [googleEnabled, setGoogleEnabled] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/google/status")
+    fetch("/api/spring-auth/google/status")
       .then((r) => r.json())
       .then((d) => setGoogleEnabled(!!d.enabled))
       .catch(() => setGoogleEnabled(false));
@@ -69,7 +69,7 @@ export default function AuthForm({ initialError }: { initialError?: string }) {
     setError("");
     setNotice("");
     try {
-      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
+      const endpoint = mode === "login" ? "/api/spring-auth/login" : "/api/spring-auth/register";
       const body =
         mode === "login"
           ? { email, password }
@@ -113,7 +113,7 @@ export default function AuthForm({ initialError }: { initialError?: string }) {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/auth/otp/request", {
+      const res = await fetch("/api/spring-auth/otp/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: verifyEmail }),
@@ -136,7 +136,7 @@ export default function AuthForm({ initialError }: { initialError?: string }) {
     setVerifying(true);
     setError("");
     try {
-      const res = await fetch("/api/auth/otp/verify", {
+      const res = await fetch("/api/spring-auth/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: verifyEmail, code }),
@@ -313,7 +313,7 @@ export default function AuthForm({ initialError }: { initialError?: string }) {
       <div className="auth-div">or</div>
 
       {googleEnabled ? (
-        <a className="btn-google" href="/api/auth/google/login">
+        <a className="btn-google" href="/api/spring-auth/google/login">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="#4285F4"

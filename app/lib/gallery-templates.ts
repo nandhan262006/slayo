@@ -7,14 +7,6 @@ export type TemplateId =
   | "noir"
   | "aether";
 
-export const TEMPLATE_IDS = [
-  "studio",
-  "artprint",
-  "technical",
-  "noir",
-  "aether",
-] as const;
-
 export type Template = {
   id: TemplateId;
   name: string;
@@ -186,10 +178,6 @@ export const TEMPLATE_MAP = Object.fromEntries(
 
 export function getTemplate(id: string | undefined): Template {
   return (id && TEMPLATE_MAP[id as TemplateId]) || TEMPLATES[0];
-}
-
-export function isTemplateId(v: unknown): v is TemplateId {
-  return typeof v === "string" && v in TEMPLATE_MAP;
 }
 
 /** Maps template color tokens onto CSS custom properties for a wrapper. */

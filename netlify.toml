@@ -8,5 +8,6 @@
 [[plugins]]
   package = "@netlify/plugin-nextjs"
 
-# The Next.js rewrite (next.config.mjs) proxies /api/auth/* to
+# The Next.js rewrite (next.config.mjs) proxies /api/spring-auth/* to
 # $AUTH_SERVICE_URL, so no redirect rule is needed here.
+# /api/auth/* is served by the Neon Auth route handler in app/api/auth/[...path].

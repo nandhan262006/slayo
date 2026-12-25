@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { getTemplate } from "../../lib/gallery-templates";
-import type { Photo } from "../../lib/gallery-types";
 import { fetchGallery, fetchPhotos } from "./fetch-gallery";
 import { GalleryPageShell } from "./gallery-page";
 

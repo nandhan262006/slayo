@@ -4,6 +4,7 @@ import com.slayo.auth.events.model.Event;
 import com.slayo.auth.events.model.EventImage;
 import com.slayo.auth.events.repository.EventImageRepository;
 import com.slayo.auth.events.repository.EventRepository;
+import com.slayo.auth.gallery.service.R2Keys;
 import com.slayo.auth.gallery.service.R2StorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 /**
  * Background import and Drive synchronization for events. One sync runs per
@@ -31,7 +31,6 @@ public class EventSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(EventSyncService.class);
     private static final int MAX_ATTEMPTS = 3;
-    private static final Pattern SAFE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
 
     private final EventRepository events;
     private final EventImageRepository images;
@@ -192,18 +191,17 @@ public class EventSyncService {
 
         byte[] bytes = withRetry("download " + file.name(), () ->
                 drive.download(file.id(), accessToken));
-        String key = hasKey
-                ? existing.getR2ObjectKey()
-                : objectKey(event.getSlug(), file.id());
+        String key = R2Keys.eventOriginal(event.getStudioId(), event.getSlug(), file.id());
         withRetry("upload " + file.name(), () -> {
-            r2.putObject(key, bytes, file.mimeType());
+            r2.storeEventPhoto(
+                    event.getStudioId(), event.getSlug(), file.id(), bytes, file.mimeType());
             return key;
         });
 
         if (!events.existsById(event.getId())) {
             // The event was deleted while this sync was running. Do not keep orphan rows or files.
             try {
-                r2.delete(key);
+                r2.deleteEventPhoto(event.getStudioId(), event.getSlug(), file.id());
             } catch (RuntimeException ignored) {
                 // Best effort cleanup.
             }
@@ -220,7 +218,7 @@ public class EventSyncService {
     /** Stops a sync whose event was deleted: removes the R2 folder and any rows the sync created. */
     private void cleanupDeletedEvent(Event event) {
         try {
-            r2.deletePrefix("events/" + event.getSlug() + "/");
+            r2.deleteEvent(event.getStudioId(), event.getSlug());
         } catch (RuntimeException ignored) {
             // Best effort cleanup.
         }
@@ -345,11 +343,6 @@ public class EventSyncService {
         return message == null || message.isBlank()
                 ? "Google Drive sync failed. Try again shortly."
                 : message;
-    }
-
-    private static String objectKey(String slug, String driveFileId) {
-        String safe = SAFE_KEY.matcher(driveFileId).matches() ? driveFileId : driveFileId.replaceAll("[^A-Za-z0-9_-]", "_");
-        return "events/" + slug + "/" + safe;
     }
 
     private static String truncate(String value, int max) {

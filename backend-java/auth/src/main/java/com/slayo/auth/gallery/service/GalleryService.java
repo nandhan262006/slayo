@@ -11,12 +11,15 @@ import com.slayo.auth.gallery.dto.PhotoUploadTicket;
 import com.slayo.auth.gallery.model.Gallery;
 import com.slayo.auth.gallery.repository.GalleryRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -34,16 +37,19 @@ public class GalleryService {
     private final GDriveService gdrive;
     private final R2StorageService r2;
     private final ObjectMapper mapper;
+    private final PasswordEncoder passwordEncoder;
 
     public GalleryService(
             GalleryRepository galleries,
             GDriveService gdrive,
             R2StorageService r2,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            PasswordEncoder passwordEncoder) {
         this.galleries = galleries;
         this.gdrive = gdrive;
         this.r2 = r2;
         this.mapper = mapper;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional(readOnly = true)
@@ -67,7 +73,7 @@ public class GalleryService {
         gallery.setTitle(title.isBlank() ? client : title);
         gallery.setClient(client);
         String password = trim(request.password());
-        gallery.setPassword(password.isEmpty() ? null : password);
+        gallery.setPassword(password.isEmpty() ? null : hashPassword(password));
         gallery.setTemplate(normalizeTemplate(request.template()));
         gallery.setPublished(true);
         gallery.setOwnerId(ownerId);
@@ -123,7 +129,7 @@ public class GalleryService {
         }
         if (request.password() != null) {
             String next = trim(request.password());
-            gallery.setPassword(next.isEmpty() ? null : next);
+            gallery.setPassword(next.isEmpty() ? null : hashPassword(next));
         }
         if (request.template() != null && TEMPLATES.contains(request.template())) {
             gallery.setTemplate(request.template());
@@ -150,7 +156,7 @@ public class GalleryService {
         if (gallery == null) {
             return false;
         }
-        deleteStoredPhotos(gallery);
+        deleteStoredPhotos(gallery, ownerId);
         galleries.delete(gallery);
         return true;
     }
@@ -159,28 +165,29 @@ public class GalleryService {
     @Transactional
     public void deleteAllForOwner(Long ownerId) {
         for (Gallery gallery : galleries.findAllByOwnerIdOrderByCreatedAtDesc(ownerId)) {
-            deleteStoredPhotos(gallery);
+            deleteStoredPhotos(gallery, ownerId);
             galleries.delete(gallery);
         }
     }
 
-    private void deleteStoredPhotos(Gallery gallery) {
+    private void deleteStoredPhotos(Gallery gallery, Long ownerId) {
         if (!STORAGE_R2.equals(gallery.getStorage())) {
             return;
         }
         try {
-            r2.deleteGallery(gallery.getSlug());
+            r2.deleteGallery(ownerId, gallery.getSlug());
         } catch (RuntimeException ignored) {
             // The DB row still goes away; a failed R2 cleanup must not block it.
         }
     }
 
-    /** Uploads image files into an R2 gallery's prefix and refreshes the cached listing. */
+    /** Uploads image files into an R2 gallery's originals prefix and refreshes the listing. */
     public List<PhotoResponse> uploadPhotos(Gallery gallery, List<MultipartFile> files) {
         if (!STORAGE_R2.equals(gallery.getStorage())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Only R2-backed galleries accept uploads.");
         }
+        long ownerId = requireOwner(gallery);
         if (files == null || files.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No files uploaded.");
         }
@@ -209,14 +216,14 @@ public class GalleryService {
                         HttpStatus.INTERNAL_SERVER_ERROR, "Could not read uploaded file " + filename);
             }
 
-            String id = r2.putPhoto(gallery.getSlug(), filename, bytes, contentType);
+            String id = r2.putGalleryPhoto(ownerId, gallery.getSlug(), filename, bytes, contentType);
             uploaded.add(new PhotoResponse(
                     id,
                     R2StorageService.displayName(id),
                     contentType,
-                    proxyUrl(gallery.getSlug(), id, "thumb"),
-                    proxyUrl(gallery.getSlug(), id, "full"),
-                    proxyUrl(gallery.getSlug(), id, null),
+                    "",
+                    "",
+                    "",
                     (long) bytes.length));
         }
         if (uploaded.isEmpty()) {
@@ -224,13 +231,13 @@ public class GalleryService {
         }
 
         try {
-            List<PhotoResponse> photos = r2.listPhotos(gallery.getSlug());
-            gallery.setPhotosJson(toJson(photos));
+            List<PhotoResponse> metadata = r2.listGalleryPhotoMetadata(ownerId, gallery.getSlug());
+            gallery.setPhotosJson(toJson(metadata));
             galleries.save(gallery);
-            return photos;
+            return r2.signGalleryPhotos(ownerId, gallery.getSlug(), metadata);
         } catch (RuntimeException ignored) {
             galleries.save(gallery);
-            return uploaded;
+            return r2.signGalleryPhotos(ownerId, gallery.getSlug(), uploaded);
         }
     }
 
@@ -247,7 +254,8 @@ public class GalleryService {
         if (safe.length() > MAX_FILENAME_LENGTH) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Filename is too long.");
         }
-        if (!R2StorageService.mimeFor(safe).startsWith("image/")) {
+        String contentType = R2StorageService.mimeFor(safe);
+        if (!contentType.startsWith("image/")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only image files can be uploaded.");
         }
         if (sizeBytes == null || sizeBytes <= 0) {
@@ -256,38 +264,29 @@ public class GalleryService {
         if (sizeBytes > MAX_UPLOAD_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File is larger than 25 MB.");
         }
-        R2StorageService.UploadTicket ticket = r2.presignUpload(gallery.getSlug(), safe);
-        return new PhotoUploadTicket(ticket.id(), ticket.url(), ticket.expiresAt());
+        long ownerId = requireOwner(gallery);
+        R2StorageService.UploadTicket ticket = r2.presignUpload(
+                ownerId, gallery.getSlug(), safe, contentType, sizeBytes);
+        return new PhotoUploadTicket(
+                ticket.id(), ticket.url(), ticket.contentType(), ticket.expiresAt());
     }
 
-    /** Re-lists R2 after direct uploads and stores the fresh listing as the fallback. */
+    /** Validates direct uploads, generates derivatives, and refreshes the cached listing. */
     public List<PhotoResponse> confirmPhotos(Gallery gallery) {
         if (!STORAGE_R2.equals(gallery.getStorage())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Only R2-backed galleries accept uploads.");
         }
-        List<PhotoResponse> photos = r2.listPhotos(gallery.getSlug());
-
-        // Presigned URLs cannot cap the upload size on the client side, so
-        // reject anything over the limit here and remove it from the bucket.
-        List<PhotoResponse> oversized = photos.stream()
-                .filter((p) -> p.size() != null && p.size() > MAX_UPLOAD_BYTES)
-                .toList();
-        if (!oversized.isEmpty()) {
-            for (PhotoResponse photo : oversized) {
-                r2.delete(R2StorageService.key(gallery.getSlug(), photo.id()));
-            }
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Files larger than 25 MB were rejected and removed.");
-        }
-
+        long ownerId = requireOwner(gallery);
+        r2.confirmGalleryUploads(ownerId, gallery.getSlug(), MAX_UPLOAD_BYTES);
+        List<PhotoResponse> metadata = r2.listGalleryPhotoMetadata(ownerId, gallery.getSlug());
         try {
-            gallery.setPhotosJson(toJson(photos));
+            gallery.setPhotosJson(toJson(metadata));
             galleries.save(gallery);
         } catch (RuntimeException ignored) {
             // Listing refresh is best-effort.
         }
-        return photos;
+        return r2.signGalleryPhotos(ownerId, gallery.getSlug(), metadata);
     }
 
     /** Deletes one photo from an R2 gallery and refreshes the cached listing. */
@@ -302,11 +301,11 @@ public class GalleryService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
         }
 
-        r2.delete(R2StorageService.key(slug, photoId));
+        r2.deleteGalleryPhoto(ownerId, slug, photoId);
 
         try {
-            List<PhotoResponse> photos = r2.listPhotos(slug);
-            gallery.setPhotosJson(toJson(photos));
+            List<PhotoResponse> metadata = r2.listGalleryPhotoMetadata(ownerId, slug);
+            gallery.setPhotosJson(toJson(metadata));
             galleries.save(gallery);
         } catch (RuntimeException ignored) {
             // Listing refresh is best-effort; the object is already gone.
@@ -337,25 +336,56 @@ public class GalleryService {
                 gallery.getClient(),
                 gallery.getCreatedAt(),
                 gallery.getTemplate(),
-                gallery.getPassword() != null && !gallery.getPassword().isBlank(),
+                isProtected(gallery),
                 toPhotos(gallery.getPhotosJson()).size());
+    }
+
+    /** True when the gallery requires an access code. */
+    public boolean isProtected(Gallery gallery) {
+        String stored = gallery.getPassword();
+        return stored != null && !stored.isBlank();
+    }
+
+    /**
+     * Checks a submitted access code against the stored BCrypt hash. Plaintext
+     * values (legacy rows) are still accepted and compared in constant time.
+     */
+    public boolean passwordMatches(Gallery gallery, String raw) {
+        String stored = gallery.getPassword();
+        if (stored == null || stored.isBlank() || raw == null) {
+            return false;
+        }
+        if (stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$")) {
+            return passwordEncoder.matches(raw, stored);
+        }
+        return MessageDigest.isEqual(
+                raw.getBytes(StandardCharsets.UTF_8),
+                stored.getBytes(StandardCharsets.UTF_8));
     }
 
     @Transactional(readOnly = true)
     public List<PhotoResponse> photos(Gallery gallery) {
         if (STORAGE_R2.equals(gallery.getStorage())) {
+            Long ownerId = gallery.getOwnerId();
             try {
-                return r2.listPhotos(gallery.getSlug());
+                if (ownerId == null || ownerId <= 0) {
+                    throw new IllegalStateException("Missing gallery owner");
+                }
+                return r2.listGalleryPhotos(ownerId, gallery.getSlug());
             } catch (RuntimeException ignored) {
-                return toPhotos(gallery.getPhotosJson());
+                if (ownerId == null || ownerId <= 0) {
+                    return List.of();
+                }
+                return r2.signGalleryPhotos(ownerId, gallery.getSlug(), toPhotos(gallery.getPhotosJson()));
             }
         }
         try {
             GDriveService.FolderLink link = GDriveService.parseFolderLink(gallery.getDriveUrl());
-            return gdrive.listFolderFilesCached(
+            List<PhotoResponse> photos = gdrive.listFolderFilesCached(
                     gallery.getFolderId(), link == null ? null : link.resourceKey());
+            return driveProxyPhotos(gallery.getSlug(), photos);
         } catch (RuntimeException ignored) {
-            return toPhotos(gallery.getPhotosJson());
+            return driveProxyPhotos(gallery.getSlug(), toPhotos(gallery.getPhotosJson()));
         }
     }
 
@@ -365,7 +395,7 @@ public class GalleryService {
                 gallery.getTitle(),
                 gallery.getClient(),
                 gallery.getDriveUrl(),
-                gallery.getPassword(),
+                null,
                 gallery.getTemplate(),
                 gallery.getStorage(),
                 gallery.isPublished(),
@@ -394,6 +424,37 @@ public class GalleryService {
         } catch (Exception error) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store photos");
         }
+    }
+
+    private String hashPassword(String raw) {
+        return passwordEncoder.encode(raw);
+    }
+
+    private static long requireOwner(Gallery gallery) {
+        Long ownerId = gallery.getOwnerId();
+        if (ownerId == null || ownerId <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "Gallery owner is missing");
+        }
+        return ownerId;
+    }
+
+    private static List<PhotoResponse> driveProxyPhotos(String slug, List<PhotoResponse> photos) {
+        List<PhotoResponse> proxied = new ArrayList<>();
+        if (photos == null) {
+            return proxied;
+        }
+        for (PhotoResponse photo : photos) {
+            proxied.add(new PhotoResponse(
+                    photo.id(),
+                    photo.name(),
+                    photo.mimeType(),
+                    proxyUrl(slug, photo.id(), "thumb"),
+                    proxyUrl(slug, photo.id(), "full"),
+                    proxyDownloadUrl(slug, photo.id()),
+                    photo.size()));
+        }
+        return proxied;
     }
 
     private String uniqueSlug(String input) {
@@ -433,6 +494,10 @@ public class GalleryService {
             url.append("?size=").append(size);
         }
         return url.toString();
+    }
+
+    private static String proxyDownloadUrl(String slug, String id) {
+        return "/api/gallery/" + encodeUrl(slug) + "/image/" + encodeUrl(id) + "?dl=1";
     }
 
     private static String encodeUrl(String value) {

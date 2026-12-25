@@ -232,6 +232,9 @@ export default function StudioGalleries() {
         }
         const put = await fetch(ticket.uploadUrl, {
           method: "PUT",
+          headers: ticket.contentType
+            ? { "Content-Type": ticket.contentType }
+            : undefined,
           body: file,
         });
         if (!put.ok) {

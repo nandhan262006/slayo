@@ -13,6 +13,7 @@ import com.slayo.auth.events.repository.EventImageRepository;
 import com.slayo.auth.events.repository.EventRepository;
 import com.slayo.auth.events.repository.GoogleDriveConnectionRepository;
 import com.slayo.auth.gallery.service.GDriveService;
+import com.slayo.auth.gallery.service.R2Keys;
 import com.slayo.auth.gallery.service.R2StorageService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -21,15 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import javax.imageio.ImageIO;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -39,9 +31,6 @@ public class EventService {
     private static final String STATUS_IMPORTED = "imported";
     private static final int DIRECTORY_PAGE_SIZE = 24;
     private static final int MAX_PAGE_SIZE = 100;
-
-    public record ServedImage(byte[] bytes, String contentType) {
-    }
 
     private final EventRepository events;
     private final EventImageRepository images;
@@ -214,7 +203,7 @@ public class EventService {
         Page<EventImage> result = images.findByEventIdAndStatusOrderByIdAsc(
                 event.getId(), STATUS_IMPORTED, PageRequest.of(safePage - 1, safeSize));
         List<EventPhotoResponse> photos = result.getContent().stream()
-                .map((image) -> photoResponse(event.getSlug(), image))
+                .map((image) -> photoResponse(event, image))
                 .toList();
         return new EventPhotosPage(
                 photos,
@@ -223,33 +212,6 @@ public class EventService {
                 result.getTotalElements(),
                 result.hasNext(),
                 event.getLastSyncedAt());
-    }
-
-    public ServedImage loadPublicImage(String slug, Long imageId, String size) {
-        Event event = events.findBySlug(slug).orElseThrow(EventService::notFound);
-        EventImage image = images.findByIdAndEventId(imageId, event.getId())
-                .orElseThrow(EventService::notFound);
-        if (!STATUS_IMPORTED.equals(image.getStatus())
-                || image.getR2ObjectKey() == null
-                || image.getR2ObjectKey().isBlank()) {
-            throw notFound();
-        }
-        byte[] bytes;
-        try {
-            bytes = r2.getObject(image.getR2ObjectKey());
-        } catch (RuntimeException error) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not load the photo.");
-        }
-        String safeMime = EventDriveService.safeImageMime(image.getMimeType());
-        String contentType = safeMime == null ? "image/jpeg" : safeMime;
-        if ("thumb".equals(size)) {
-            byte[] resized = thumbnail(bytes, 800);
-            if (resized != null) {
-                bytes = resized;
-                contentType = "image/jpeg";
-            }
-        }
-        return new ServedImage(bytes, contentType);
     }
 
     /* ------------------------------------------------------------------ */
@@ -280,7 +242,7 @@ public class EventService {
 
     private void deleteStoredObjects(Event event) {
         try {
-            r2.deletePrefix("events/" + event.getSlug() + "/");
+            r2.deleteEvent(event.getStudioId(), event.getSlug());
         } catch (RuntimeException ignored) {
             // The database rows still go away; a failed R2 cleanup must not block it.
         }
@@ -298,10 +260,15 @@ public class EventService {
                     .orElse(null);
         }
         Long coverId = cover == null ? null : cover.getId();
-        String coverUrl = coverId == null
-                ? null
-                : "/api/events/public/" + encode(event.getSlug()) + "/image/" + coverId
-                        + "?size=thumb" + versionOf(cover);
+        String coverUrl = null;
+        if (cover != null) {
+            try {
+                coverUrl = r2.presignGet(R2Keys.eventThumb(
+                        event.getStudioId(), event.getSlug(), cover.getDriveFileId()));
+            } catch (RuntimeException ignored) {
+                // Cover is optional; keep the studio list usable if signing fails.
+            }
+        }
         return new EventResponse(
                 event.getId(),
                 event.getName(),
@@ -321,25 +288,22 @@ public class EventService {
                 "/g/" + event.getSlug());
     }
 
-    private static EventPhotoResponse photoResponse(String slug, EventImage image) {
-        String base = "/api/events/public/" + encode(slug) + "/image/" + image.getId();
-        String version = versionOf(image);
+    private EventPhotoResponse photoResponse(Event event, EventImage image) {
+        long studioId = event.getStudioId();
+        String slug = event.getSlug();
+        String driveFileId = image.getDriveFileId();
+        String originalKey = image.getR2ObjectKey() != null && !image.getR2ObjectKey().isBlank()
+                ? image.getR2ObjectKey()
+                : R2Keys.eventOriginal(studioId, slug, driveFileId);
         return new EventPhotoResponse(
                 image.getId(),
                 image.getFileName(),
                 image.getMimeType(),
-                base + "?size=thumb" + version,
-                base + "?size=full" + version,
-                base + "?dl=1" + version,
+                r2.presignGet(R2Keys.eventThumb(studioId, slug, driveFileId)),
+                r2.presignGet(R2Keys.eventView(studioId, slug, driveFileId)),
+                r2.presignDownload(originalKey, image.getFileName()),
                 image.getFileSize(),
                 image.getModifiedTime());
-    }
-
-    /** Cache key for one image. Changes when the stored photo is replaced by a newer Drive version. */
-    private static String versionOf(EventImage image) {
-        return image.getUpdatedAt() == null
-                ? ""
-                : "&v=" + image.getUpdatedAt().toInstant().toEpochMilli();
     }
 
     private String uniqueSlug(String input) {
@@ -365,36 +329,6 @@ public class EventService {
                 .replaceAll("-+", "-")
                 .replaceAll("^-|-+$", "");
         return base.isBlank() ? "event" : base;
-    }
-
-    private static byte[] thumbnail(byte[] bytes, int maxWidth) {
-        try {
-            BufferedImage source = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (source == null || source.getWidth() <= maxWidth) {
-                return null;
-            }
-            int width = maxWidth;
-            int height = Math.max(1,
-                    (int) Math.round(source.getHeight() * (maxWidth / (double) source.getWidth())));
-            BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = target.createGraphics();
-            graphics.setRenderingHint(
-                    RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            graphics.drawImage(source, 0, 0, width, height, null);
-            graphics.dispose();
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            return ImageIO.write(target, "jpg", output) ? output.toByteArray() : null;
-        } catch (IOException | RuntimeException error) {
-            return null;
-        }
-    }
-
-    private static String encode(String value) {
-        try {
-            return URLEncoder.encode(value, StandardCharsets.UTF_8);
-        } catch (Exception error) {
-            return value;
-        }
     }
 
     private static ResponseStatusException notFound() {

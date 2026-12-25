@@ -9,10 +9,7 @@ import com.slayo.auth.events.dto.EventResponse;
 import com.slayo.auth.events.dto.EventsConfigResponse;
 import com.slayo.auth.events.service.EventService;
 import com.slayo.auth.model.User;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -113,31 +110,6 @@ public class EventController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "24") int pageSize) {
         return eventService.publicPhotos(slug, page, pageSize);
-    }
-
-    @GetMapping("/public/{slug}/image/{imageId}")
-    public ResponseEntity<byte[]> publicImage(
-            @PathVariable String slug,
-            @PathVariable Long imageId,
-            @RequestParam(defaultValue = "full") String size,
-            @RequestParam(required = false) String dl) {
-        EventService.ServedImage served = eventService.loadPublicImage(slug, imageId, size);
-        MediaType contentType;
-        try {
-            contentType = MediaType.parseMediaType(served.contentType());
-        } catch (RuntimeException ignored) {
-            contentType = MediaType.IMAGE_JPEG;
-        }
-        boolean asDownload = "1".equals(dl);
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(contentType);
-        headers.setCacheControl("thumb".equals(size)
-                ? "public, max-age=604800, s-maxage=604800, stale-while-revalidate=2592000"
-                : "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800");
-        headers.set("Referrer-Policy", "no-referrer");
-        headers.set("X-Content-Type-Options", "nosniff");
-        headers.set(HttpHeaders.CONTENT_DISPOSITION, asDownload ? "attachment" : "inline");
-        return new ResponseEntity<>(served.bytes(), headers, HttpStatus.OK);
     }
 
     private static void requireUser(User user) {

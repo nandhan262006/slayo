@@ -28,7 +28,7 @@ export default function StudioProfile() {
     setStatus("saving");
     setError("");
     try {
-      const res = await fetch("/api/auth/me", {
+      const res = await fetch("/api/spring-auth/me", {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",

@@ -18,11 +18,6 @@ services:
       timeout: 3s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-
   auth:
     build: ../backend-java/auth
     environment:
@@ -43,15 +38,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_started
 
   gateway:
     build: ../backend-java/gateway
     environment:
       JWT_SECRET: dev-secret-change-me
       AUTH_SERVICE_URL: http://auth:8001
-      EVENTS_SERVICE_URL: http://events:8002
       PORT: "8000"
     ports:
       - "8000:8000"

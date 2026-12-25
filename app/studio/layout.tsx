@@ -36,7 +36,7 @@ export default function StudioLayout({
       return;
     }
 
-    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+    fetch("/api/spring-auth/me", { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.json();

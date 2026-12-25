@@ -20,5 +20,5 @@ Services:
 ## Notes
 
 - API contract is kept compatible with the previous FastAPI auth (`/auth/*`, JWT Bearer, `snake_case` JSON).
-- `JWT_SECRET` must be the same for gateway and auth.
-- The old FastAPI code is still present under `backend/services/auth` and `backend/gateway` for reference.
+- The old FastAPI code was removed after the migration; see git history if you need it.
+

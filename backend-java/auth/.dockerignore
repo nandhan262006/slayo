@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+auth_dev*
+*.db
+*.mv.db
+*.trace.db
+target/
+.git/
+.vscode/
+HELP.md
+README.md
+run-dev.sh

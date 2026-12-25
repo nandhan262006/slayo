@@ -9,6 +9,7 @@ import java.time.Instant;
 public record PhotoUploadTicket(
         String id,
         String uploadUrl,
+        String contentType,
         Instant expiresAt
 ) {
 }

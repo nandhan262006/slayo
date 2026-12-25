@@ -3,11 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { Template } from "../../lib/gallery-templates";
-import {
-  proxiedDownload,
-  proxiedImage,
-  type Photo,
-} from "../../lib/gallery-types";
+import type { Photo } from "../../lib/gallery-types";
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", {
@@ -219,7 +215,7 @@ export function GalleryView({
                   </span>
                 </div>
                 <img
-                  src={proxiedImage(slug, p, "thumb", code || undefined)}
+                  src={p.thumb}
                   alt={p.name}
                   loading="lazy"
                   draggable={false}
@@ -286,7 +282,7 @@ export function GalleryView({
                 </span>
               </div>
               <img
-                src={proxiedImage(slug, photos[lb], "full", code || undefined)}
+                src={photos[lb].view}
                 alt={photos[lb].name}
                 draggable={false}
                 className="mx-auto max-h-[75vh] w-auto max-w-full object-contain select-none sm:max-h-[82vh]"
@@ -296,7 +292,7 @@ export function GalleryView({
                   {photos[lb].name}
                 </span>
                 <a
-                  href={proxiedDownload(slug, photos[lb], code || undefined)}
+                  href={photos[lb].download}
                   download={photos[lb].name}
                   onClick={(e) => e.stopPropagation()}
                   className="t-lbox-hairline label t-lbox-soft shrink-0 border px-3 py-1.5 transition-colors hover:text-[var(--lbox-ink)] sm:px-4 sm:py-2"

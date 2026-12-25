@@ -1,92 +1,99 @@
-# Deploy SLAYO — Netlify (frontend) + Render (auth) + Neon (Postgres)
+# Deploy SLAYO — Netlify (frontend) + Render (backend) + Neon (Postgres + Auth)
 
-Netlify hosts the Next.js frontend. The auth backend is a Spring Boot service on
-Render. Postgres lives on Neon. Netlify proxies `/api/auth/*` to the Render URL
-via the Next.js rewrite, so the browser only ever talks to your Netlify domain.
+Netlify hosts the Next.js frontend. The Spring Boot service (auth + galleries +
+events) runs on Render. Postgres and Neon Auth live on Neon. Netlify proxies
+`/api/spring-auth/*` to the Render URL via the Next.js rewrite; `/api/auth/*`
+is handled by the Neon Auth route in `app/api/auth/[...path]`.
 
 ```
 Browser ──► Netlify (Next.js)
-              └─ /api/auth/* ──► Render (Spring Boot auth) ──► Neon (Postgres)
+              ├─ /api/auth/*        ──► Neon Auth (managed Better Auth)
+              ├─ /api/spring-auth/* ──► Render (Spring Boot) ──► Neon Postgres
+              ├─ /api/gallery/*     ──► Render
+              └─ /api/events/*      ──► Render
 ```
 
-## 1. Postgres — Neon (free)
+## 1. Neon Postgres + Auth
 
-1. https://neon.tech → create project → copy the connection string:
-   `postgresql://USER:PASS@ep-xxx.aws.neon.tech/neondb?sslmode=require`
-2. Keep it for step 2. JPA auto-creates/updates the `users` table on boot.
+Already provisioned in this repo (`.neon` points at `royal-salad-90054123`,
+branch `production`). `neon deploy` writes `DATABASE_URL`,
+`DATABASE_URL_UNPOOLED`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` into `.env`.
 
-## 2. Auth service — Render (free)
+Generate the app-only cookie secret locally (not injected by Neon):
+```bash
+openssl rand -base64 32   # -> NEON_AUTH_COOKIE_SECRET
+```
 
-**Blueprint route (easiest):** Dashboard → New → Blueprint → pick this repo.
-Render reads `render.yaml`, builds `backend-java/auth/Dockerfile`, and asks
-for the `sync: false` values. Paste:
-- `SPRING_DATASOURCE_URL` → `jdbc:postgresql://.../neondb?sslmode=require`
-- `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`
+## 2. Backend — Render
+
+**Blueprint route:** Dashboard → New → Blueprint → connect this GitHub repo.
+Render reads `render.yaml`, builds `backend-java/auth/Dockerfile`, and asks for
+the `sync: false` values. Paste:
+- `DATABASE_URL` → pooled Neon URL (copy from `.env` / Neon dashboard, strip surrounding quotes)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REDIRECT_URI` → `https://<service-name>.onrender.com/auth/google/callback`
-- `FRONTEND_URL` → `https://slayo.space` (our domain; set after step 3)
+- `FRONTEND_URL` → `https://slayo.netlify.app` (or `https://slayo.space` after domain setup)
+- `SMTP_*`, `OTP_FROM`, `R2_*`, `GDRIVE_API_KEY`, `TOKEN_ENCRYPTION_KEY` as needed
 
-**Manual route:** New → Web Service → repo → Root Directory
-`backend-java/auth`, Runtime **Docker**, plan Free, health check `/health`,
-same env vars, plus `JWT_SECRET` = a long random string.
+`NeonDatabaseConfig` converts `DATABASE_URL` to JDBC automatically; an existing
+`SPRING_DATASOURCE_URL` still overrides it.
 
-Wait for the deploy, then check:
+Wait for deploy, then check:
 ```bash
 curl https://<service-name>.onrender.com/health
 # {"status":"ok","service":"auth"}
 ```
-> Free tier sleeps after ~15 min idle — first request after that takes ~50s.
+> Free tier sleeps after ~15 min idle (~50s cold start).
 
-## 3. Frontend — Netlify (free)
+## 3. Frontend — Netlify
 
-1. https://app.netlify.com → Add new site → Import from Git → pick this repo.
-2. Build command `npm run build`, publish `.next` (already in `netlify.toml`).
-3. Site settings → Environment variables → add:
-   - `AUTH_SERVICE_URL` = `https://<service-name>.onrender.com`
-4. Add the custom domain `slayo.space` in Netlify (Site settings → Domain
-   management) and point DNS per its instructions. `FRONTEND_URL` on Render
-   stays `https://slayo.space`, and redeploy the Render service.
+Netlify builds from git, so **commit and push** the repo first. Site settings →
+Environment variables → add (build **and** runtime):
+- `AUTH_SERVICE_URL` = `https://<service-name>.onrender.com` (no trailing slash)
+- `NEON_AUTH_BASE_URL` = from `.env` / Neon dashboard
+- `NEON_AUTH_JWKS_URL` = from `.env` / Neon dashboard
+- `NEON_AUTH_COOKIE_SECRET` = your generated 32+ char secret
+
+Then trigger a deploy. Rewrites bake `AUTH_SERVICE_URL` in at build time.
+
+Add the custom domain `slayo.space` in Netlify later, then update
+`FRONTEND_URL` on Render to `https://slayo.space` and redeploy.
 
 ## 4. Google OAuth console
 
-Google Cloud console → Credentials → your OAuth client → **Authorized redirect
-URIs** → add:
+Authorized redirect URI must exactly match Render's `GOOGLE_REDIRECT_URI`:
 ```
 https://<service-name>.onrender.com/auth/google/callback
 ```
-Keep the localhost URI too for local dev. Save. (Changes can take a minute.)
+Keep the localhost URI for local dev.
 
-## 5. Verify
+## 5. Verify (live)
 
 ```bash
-# health
-curl https://slayo.space/api/auth/google/status      # {"enabled":true}
-# register + login through the Netlify proxy
-curl -X POST https://slayo.space/api/auth/register \
+curl https://slayo.netlify.app/
+curl https://slayo.netlify.app/api/auth/get-session        # 200 null when signed out
+curl https://slayo.netlify.app/api/spring-auth/me          # 401 JSON when signed out
+curl https://slayo.netlify.app/api/gallery/config          # {"drive":true,"r2":...}
+curl -X POST https://slayo.netlify.app/api/spring-auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"you@studio.com","password":"supersecret99","studio_name":"Your Studio"}'
 ```
-Then open `/login` and try both the password form and **Continue with Google**.
 
 ## Troubleshooting
 
-- **`/api/auth/*` 404 on Netlify** — the Next rewrite didn't proxy. Add a literal
-  proxy redirect to `netlify.toml` (Netlify proxy redirects don't use functions):
-  ```toml
-  [[redirects]]
-    from = "/api/auth/*"
-    to = "https://<service-name>.onrender.com/auth/:splat"
-    status = 200
-    force = true
-  ```
-- **500 from Netlify build** — check `AUTH_SERVICE_URL` is set in the build env.
-- **OAuth `redirect_uri_mismatch`** — the URI in Google console must exactly
-  match `GOOGLE_REDIRECT_URI` (scheme + host + path, no trailing slash).
-- **Login fails after render sleep** — expected cold start; retry.
+- **`/api/auth/get-session` 500 on Netlify** — `NEON_AUTH_COOKIE_SECRET` (or
+  `NEON_AUTH_BASE_URL`) missing from the Netlify build/runtime env.
+- **`/api/spring-auth/*` 404** — deployed bundle predates the rewrite rename;
+  push and redeploy.
+- **500 from `/api/gallery/config`** — `AUTH_SERVICE_URL` missing/wrong in
+  Netlify or the Render service is cold/unreachable.
+- **OAuth `redirect_uri_mismatch`** — URI in Google console must exactly match
+  `GOOGLE_REDIRECT_URI`.
+- **R2 uploads blocked by CORS** — Render's `FRONTEND_URL` must be the exact
+  browser origin (scheme + host, no trailing slash); it is installed on startup.
 
 ## Not on Netlify
 
-- Spring Boot services (auth/events/gallery/…) → Render/Fly/VPS
-- Postgres → Neon/Supabase (Netlify has no managed Postgres)
-- The Spring Boot gateway (`backend-java/gateway`) can be used in prod; point
-  `AUTH_SERVICE_URL`/rewrites at the gateway once deployed.
+- Spring Boot service → Render/Fly/VPS (Docker in `backend-java/auth`)
+- Postgres + Auth → Neon
+- The Spring Boot gateway (`backend-java/gateway`) is optional/legacy.

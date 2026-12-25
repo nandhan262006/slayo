@@ -6,7 +6,7 @@ const nextConfig = {
   async rewrites() {
     return [
       {
-        source: "/api/auth/:path*",
+        source: "/api/spring-auth/:path*",
         destination: `${AUTH_SERVICE_URL}/auth/:path*`,
       },
       {

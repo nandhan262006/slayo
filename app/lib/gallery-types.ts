@@ -34,29 +34,3 @@ export type GalleryPublic = {
   hasPassword: boolean;
   photoCount: number;
 };
-
-/** Build a proxied image URL that routes through our server, never exposing Drive. */
-export function proxiedImage(
-  slug: string,
-  photo: Photo,
-  size: "thumb" | "full" = "full",
-  code?: string
-): string {
-  let base = `/api/gallery/${encodeURIComponent(slug)}/image/${encodeURIComponent(
-    photo.id
-  )}?size=${size}`;
-  if (code) base += `&code=${encodeURIComponent(code)}`;
-  return base;
-}
-
-export function proxiedDownload(
-  slug: string,
-  photo: Photo,
-  code?: string
-): string {
-  const base = `/api/gallery/${encodeURIComponent(
-    slug
-  )}/image/${encodeURIComponent(photo.id)}?dl=1`;
-  if (code) return `${base}&code=${encodeURIComponent(code)}`;
-  return base;
-}

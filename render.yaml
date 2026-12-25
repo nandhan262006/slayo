@@ -1,6 +1,6 @@
-# Render Blueprint — deploy the SLAYO Spring Boot auth service.
+# Render Blueprint — deploy the SLAYO Spring Boot auth/gallery/events service.
 # Dashboard → New → Blueprint → connect this repo → Render reads this file.
-# Create a Neon/Postgres first and paste its JDBC URL when prompted.
+# Postgres is Neon; paste the pooled DATABASE_URL from Neon (or `.env`).
 services:
   - type: web
     name: slayo-auth
@@ -10,12 +10,8 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: SPRING_DATASOURCE_URL
-        sync: false          # e.g. jdbc:postgresql://.../neondb?sslmode=require
-      - key: SPRING_DATASOURCE_USERNAME
-        sync: false
-      - key: SPRING_DATASOURCE_PASSWORD
-        sync: false
+      - key: DATABASE_URL
+        sync: false          # pooled Neon connection string (postgresql://...-pooler.../neondb?sslmode=require)
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_MINUTES
@@ -38,6 +34,8 @@ services:
         sync: false
       - key: SMTP_STARTTLS
         value: "true"
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false          # long random string; encrypts stored Google Drive refresh tokens
       - key: R2_ENDPOINT
         sync: false          # https://<account-id>.r2.cloudflarestorage.com (blank = Drive only)
       - key: R2_BUCKET
@@ -47,7 +45,7 @@ services:
       - key: R2_SECRET_ACCESS_KEY
         sync: false
       - key: GALLERY_SECURE_COOKIE
-        value: "true"        # prod is served over https (slayo.space)
+        value: "true"        # prod is served over https
       - key: GDRIVE_API_KEY
         sync: false          # Google Drive API key for public-folder galleries
       - key: GOOGLE_CLIENT_ID
@@ -55,6 +53,6 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: GOOGLE_REDIRECT_URI
-        sync: false          # https://slayo-auth.onrender.com/auth/google/callback
+        sync: false          # https://<service-name>.onrender.com/auth/google/callback
       - key: FRONTEND_URL
-        sync: false          # https://slayo.space (our domain)
+        sync: false          # https://slayo.netlify.app (or https://slayo.space once domain is attached)

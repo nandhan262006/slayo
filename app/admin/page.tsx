@@ -35,8 +35,8 @@ export default function AdminPage() {
   const load = useCallback(async (token: string) => {
     const auth = { Authorization: `Bearer ${token}` };
     const [usersRes, statsRes] = await Promise.all([
-      fetch("/api/auth/admin/users", { headers: auth }),
-      fetch("/api/auth/admin/stats", { headers: auth }),
+      fetch("/api/spring-auth/admin/users", { headers: auth }),
+      fetch("/api/spring-auth/admin/stats", { headers: auth }),
     ]);
     if (!usersRes.ok || !statsRes.ok) throw new Error("Failed to load admin data");
     setUsers(await usersRes.json());
@@ -50,7 +50,7 @@ export default function AdminPage() {
       router.replace("/login");
       return;
     }
-    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+    fetch("/api/spring-auth/me", { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.json();
@@ -76,7 +76,7 @@ export default function AdminPage() {
     setBusyId(user.id);
     setError("");
     try {
-      const res = await fetch(`/api/auth/admin/users/${user.id}`, {
+      const res = await fetch(`/api/spring-auth/admin/users/${user.id}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });

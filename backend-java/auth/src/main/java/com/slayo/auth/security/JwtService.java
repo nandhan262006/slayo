@@ -31,6 +31,7 @@ public class JwtService {
 
     private static final String STATE_PURPOSE = "oauth_state";
     private static final String DRIVE_STATE_PURPOSE = "drive_oauth_state";
+    private static final String GALLERY_UNLOCK_PURPOSE = "gallery_unlock";
     private final java.util.Map<String, Long> usedStates = new java.util.concurrent.ConcurrentHashMap<>();
 
     public String createAccessToken(long userId) {
@@ -129,6 +130,38 @@ public class JwtService {
             return Long.valueOf(claims.getSubject());
         } catch (RuntimeException invalid) {
             return null;
+        }
+    }
+
+    /** Signed, expiring token stored in the gallery unlock cookie (never the password). */
+    public String createGalleryUnlock(String slug, long days) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(slug)
+                .claim("purpose", GALLERY_UNLOCK_PURPOSE)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(Math.max(1, days), ChronoUnit.DAYS)))
+                .signWith(key)
+                .compact();
+    }
+
+    /** True when the token is an unexpired unlock token for this exact gallery slug. */
+    public boolean isValidGalleryUnlock(String token, String slug) {
+        if (token == null || token.isBlank() || slug == null || slug.isBlank()) {
+            return false;
+        }
+        try {
+            Claims claims = parse(token);
+            if (!GALLERY_UNLOCK_PURPOSE.equals(claims.get("purpose"))) {
+                return false;
+            }
+            if (!slug.equals(claims.getSubject())) {
+                return false;
+            }
+            Date expiration = claims.getExpiration();
+            return expiration != null && expiration.getTime() > System.currentTimeMillis();
+        } catch (RuntimeException invalid) {
+            return false;
         }
     }
 

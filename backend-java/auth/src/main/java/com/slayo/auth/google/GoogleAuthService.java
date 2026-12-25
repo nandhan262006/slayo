@@ -48,6 +48,7 @@ public class GoogleAuthService {
                 .queryParam("state", state)
                 .queryParam("prompt", "select_account")
                 .build()
+                .encode()
                 .toUriString();
     }
 

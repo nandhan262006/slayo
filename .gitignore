@@ -11,6 +11,7 @@ next-env.d.ts
 .env.local
 .env.*.local
 backend-java/auth/.env
+client_secret_*.json
 
 # python
 __pycache__/
